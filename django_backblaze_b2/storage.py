@@ -168,7 +168,6 @@ class BackblazeB2Storage(Storage):
         logger.debug(f"Connected to bucket {self._bucket.as_dict()}")
 
     def _refresh_bucket(self) -> Bucket:
-        # get_fresh_state() returns a new Bucket and leaves the old one as it was
         self._bucket = self.bucket.get_fresh_state()
         return self._bucket
 
