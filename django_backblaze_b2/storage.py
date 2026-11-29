@@ -1,4 +1,5 @@
 from datetime import datetime
+from functools import partial
 from logging import getLogger
 from typing import IO, Any, Callable, Dict, List, Optional, Tuple, cast
 
@@ -128,9 +129,14 @@ class BackblazeB2Storage(Storage):
     @property
     def b2_api(self) -> B2Api:
         if not hasattr(self, "_b2_api"):
-            self._account_info = self._get_account_info()
-            self._b2_api = B2Api(account_info=self._account_info, cache=AuthInfoCache(self._account_info))
-            self._b2_api.authorize_account(**self._authInfo)
+            account_info = self._get_account_info()
+            api = B2Api(account_info=account_info, cache=AuthInfoCache(account_info))
+            authorize = partial(api.authorize_account, **self._authInfo)
+            authorize()
+            if isinstance(account_info, DjangoCacheAccountInfo):
+                account_info.set_reauthorization_fn(authorize)
+            self._account_info = account_info
+            self._b2_api = api
         return self._b2_api
 
     @property

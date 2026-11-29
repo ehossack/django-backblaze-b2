@@ -3,6 +3,7 @@ from typing import Any, Iterator
 
 import pytest
 from b2sdk.v2 import AuthInfoCache, B2Api, B2HttpApiConfig, RawSimulator
+from b2sdk.v2.api_config import DEFAULT_HTTP_API_CONFIG
 from django.conf import settings
 from django.core.cache import caches
 from django.core.cache.backends.locmem import LocMemCache
@@ -80,6 +81,63 @@ def _create_storage(cache_name: str) -> BackblazeB2Storage:
     b2_storage._account_info = account_info
     b2_storage._b2_api = api
     return b2_storage
+
+
+@pytest.fixture
+def storage_with_private_file(counting_cache: CountingCache, monkeypatch: pytest.MonkeyPatch) -> BackblazeB2Storage:
+    simulator = RawSimulator(None)
+    key_id, key = simulator.create_account()
+    monkeypatch.setattr(DEFAULT_HTTP_API_CONFIG, "raw_api_class", lambda http: simulator)
+    storage = BackblazeB2Storage(
+        application_key_id=key_id,
+        application_key=key,
+        bucket="routesheets",
+        account_info={"type": "django-cache", "cache": "counting-cache"},
+        authorize_on_init=False,
+    )
+    storage.b2_api.create_bucket("routesheets", "allPrivate")
+    storage.save("route.txt", ContentFile(b"route"))
+    return storage
+
+
+def test_open_file_reauthorizes_after_auth_entry_eviction(
+    storage_with_private_file: BackblazeB2Storage, counting_cache: CountingCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When opening a file, there's no actual download until read().
+    This validates that if, between open and read, we evict the shared entry and
+    expire the local copy, that the download obtains a fresh token
+    """
+    with storage_with_private_file.open("route.txt") as opened_file:
+        old_token = storage_with_private_file.b2_api.account_info.get_account_auth_token()
+        counting_cache.delete("cached_account_info")
+        _expire_local_auth_data(monkeypatch)
+
+        contents = opened_file.read()
+
+    assert contents == b"route"
+    assert counting_cache.get("cached_account_info")["auth_token"] != old_token
+
+
+def test_open_file_reauthorizes_after_another_instance_clears_cache(
+    storage_with_private_file: BackblazeB2Storage, counting_cache: CountingCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second instance clears the shared cache while the first still holds an open file.
+    Once its local copy expires, the reader must replace the cleared token to download the file.
+    """
+    with storage_with_private_file.open("route.txt") as opened_file:
+        old_token = storage_with_private_file.b2_api.account_info.get_account_auth_token()
+        DjangoCacheAccountInfo("counting-cache").clear()
+        _expire_local_auth_data(monkeypatch)
+
+        contents = opened_file.read()
+
+    assert contents == b"route"
+    assert counting_cache.get("cached_account_info")["auth_token"] != old_token
+
+
+def _expire_local_auth_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    after_expiry = monotonic() + 10
+    monkeypatch.setattr(cache_account_info, "monotonic", lambda: after_expiry)
 
 
 def test_storage_reads_file_metadata_once_per_file(
