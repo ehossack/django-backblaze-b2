@@ -98,6 +98,16 @@ def test_raises_if_attributes_are_none():
     assert cache_account_info.get_s3_api_url() == ""
 
 
+def test_missing_account_data_preserves_unrelated_cache_entries() -> None:
+    cache_account_info = DjangoCacheAccountInfo("test-cache")
+    cache_account_info.cache.set("application-setting", "cached value")
+
+    with pytest.raises(MissingAccountData):
+        cache_account_info.get_account_id()
+
+    assert cache_account_info.cache.get("application-setting") == "cached value"
+
+
 def test_can_store_and_retrieve_values(allowed: Dict, caplog):
     caplog.set_level(logging.DEBUG, logger="django-backblaze-b2")
     cache_account_info = DjangoCacheAccountInfo("test-cache")
@@ -171,6 +181,7 @@ def test_logs_auth_data_diff(allowed: Dict, caplog):
             "absolute_minimum_part_size, application_key, realm, s3_api_url, application_key_id"
         ),
     ) == caplog.record_tuples[-1]
+    assert cache_account_info.get_account_auth_token() == "auth-token2"
 
 
 def test_get_bucket_id_when_bucket_name_set():
@@ -275,6 +286,7 @@ def test_can_clear_cache(allowed: Dict, caplog):
     bucket.id_ = "some-id"
     bucket.name = "some-name"
     cache_account_info.save_bucket(bucket)
+    cache_account_info.get_allowed()
 
     cache_account_info.clear()
 
