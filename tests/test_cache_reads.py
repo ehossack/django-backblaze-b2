@@ -4,6 +4,7 @@ from typing import Any, Iterator
 import pytest
 from b2sdk.v2 import AuthInfoCache, B2Api, B2HttpApiConfig, RawSimulator
 from b2sdk.v2.api_config import DEFAULT_HTTP_API_CONFIG
+from b2sdk.v2.exception import InvalidAuthToken
 from django.conf import settings
 from django.core.cache import caches
 from django.core.cache.backends.locmem import LocMemCache
@@ -84,20 +85,71 @@ def _create_storage(cache_name: str) -> BackblazeB2Storage:
 
 
 @pytest.fixture
-def storage_with_private_file(counting_cache: CountingCache, monkeypatch: pytest.MonkeyPatch) -> BackblazeB2Storage:
+def account_simulator(counting_cache: CountingCache, monkeypatch: pytest.MonkeyPatch) -> RawSimulator:
     simulator = RawSimulator(None)
     key_id, key = simulator.create_account()
     monkeypatch.setattr(DEFAULT_HTTP_API_CONFIG, "raw_api_class", lambda http: simulator)
-    storage = BackblazeB2Storage(
-        application_key_id=key_id,
-        application_key=key,
-        bucket="routesheets",
-        account_info={"type": "django-cache", "cache": "counting-cache"},
-        authorize_on_init=False,
+    monkeypatch.setattr(
+        settings,
+        "BACKBLAZE_CONFIG",
+        {
+            **settings.BACKBLAZE_CONFIG,
+            "application_key_id": key_id,
+            "application_key": key,
+            "bucket": "routesheets",
+            "account_info": {"type": "django-cache", "cache": "counting-cache"},
+        },
     )
+    return simulator
+
+
+@pytest.fixture
+def storage_with_private_file(account_simulator: RawSimulator) -> BackblazeB2Storage:
+    storage = BackblazeB2Storage(authorize_on_init=False)
     storage.b2_api.create_bucket("routesheets", "allPrivate")
     storage.save("route.txt", ContentFile(b"route"))
     return storage
+
+
+def test_two_fresh_storages_download_with_one_authorization(
+    storage_with_private_file: BackblazeB2Storage, account_simulator: RawSimulator, counting_cache: CountingCache
+) -> None:
+    counting_cache.clear()
+    tokens_before_downloads = account_simulator.auth_token_counter
+
+    with BackblazeB2Storage().open("route.txt") as first_file:
+        first_contents = first_file.read()
+    with BackblazeB2Storage().open("route.txt") as second_file:
+        second_contents = second_file.read()
+
+    assert first_contents == b"route"
+    assert second_contents == b"route"
+    assert account_simulator.auth_token_counter - tokens_before_downloads == 1
+
+
+def test_changed_secret_requires_fresh_authorization(storage_with_private_file: BackblazeB2Storage) -> None:
+    storage = BackblazeB2Storage(application_key="incorrect-secret", authorize_on_init=False)
+
+    with pytest.raises(InvalidAuthToken):
+        storage.open("route.txt")
+
+
+def test_missing_cached_auth_token_is_refreshed_once(
+    storage_with_private_file: BackblazeB2Storage, account_simulator: RawSimulator, counting_cache: CountingCache
+) -> None:
+    record = counting_cache.get("cached_account_info")
+    del record["auth_token"]
+    counting_cache.set("cached_account_info", record)
+    tokens_before_downloads = account_simulator.auth_token_counter
+
+    with BackblazeB2Storage().open("route.txt") as opened_file:
+        contents = opened_file.read()
+    with BackblazeB2Storage().open("route.txt") as reopened_file:
+        subsequent_contents = reopened_file.read()
+
+    assert contents == b"route"
+    assert subsequent_contents == b"route"
+    assert account_simulator.auth_token_counter - tokens_before_downloads == 1
 
 
 def test_open_file_reauthorizes_after_auth_entry_eviction(
