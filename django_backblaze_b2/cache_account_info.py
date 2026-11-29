@@ -4,7 +4,7 @@ from copy import deepcopy
 from functools import wraps
 from hashlib import sha3_224 as hash
 from time import monotonic
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from b2sdk.v2 import UrlPoolAccountInfo
 from b2sdk.v2.exception import MissingAccountData
@@ -54,7 +54,9 @@ class DjangoCacheAccountInfo(UrlPoolAccountInfo):
     def __init__(self, cache_name: str) -> None:
         logger.debug(f"Initializing {self.__class__.__name__} with cache '{cache_name}'")
         self._cache_name = cache_name
-        self._cache_lock = threading.Lock()
+        self._cache_lock = threading.RLock()
+        self._reauthorization_fn: Optional[Callable[[], None]] = None
+        self._reauthorizing = False
         self._recent_auth_data: Dict[str, Any] = {}
         self._auth_data_expires_at = 0.0
         try:
@@ -78,6 +80,9 @@ class DjangoCacheAccountInfo(UrlPoolAccountInfo):
                 f"Expected to find a cache with name '{cache_name}' as per options" + help_message
             )
         super(DjangoCacheAccountInfo, self).__init__()
+
+    def set_reauthorization_fn(self, reauthorization_fn: Callable[[], None]) -> None:
+        self._reauthorization_fn = reauthorization_fn
 
     def clear(self) -> None:
         """
@@ -107,7 +112,8 @@ class DjangoCacheAccountInfo(UrlPoolAccountInfo):
         application_key_id: str,
     ) -> None:
         logger.debug("New auth data set")
-        old_value = self._cached_info()
+        with self._cache_lock:
+            old_value = self._read_cached_info()
         new_value = {
             "account_id": account_id,
             "auth_token": auth_token,
@@ -133,17 +139,32 @@ class DjangoCacheAccountInfo(UrlPoolAccountInfo):
             self.cache.set("cached_account_info", new_value, timeout=None)
 
     def _cached_info(self) -> Dict[str, Any]:
+        with self._cache_lock:
+            return self._read_cached_info() or self._reauthorize_if_needed()
+
+    def _read_cached_info(self) -> Dict[str, Any]:
         """Reuse one cache read across the SDK's account getters.
 
         Building a download URL reads both bucket permissions and the download
         host from the same record. Keep it in memory for five seconds so those
         getters can share a read and workers still pick up each other's updates.
         """
-        with self._cache_lock:
-            if not self._recent_auth_data or monotonic() >= self._auth_data_expires_at:
-                self._recent_auth_data = self.cache.get("cached_account_info", default={})
-                self._auth_data_expires_at = monotonic() + 5
-            return self._recent_auth_data
+        if not self._recent_auth_data or monotonic() >= self._auth_data_expires_at:
+            self._recent_auth_data = self.cache.get("cached_account_info", default={})
+            self._auth_data_expires_at = monotonic() + 5
+        return self._recent_auth_data
+
+    def _reauthorize_if_needed(self) -> Dict[str, Any]:
+        # b2sdk reads account info while authorizing to check whether the account changed.
+        if self._reauthorization_fn is None or self._reauthorizing:
+            return {}
+
+        self._reauthorizing = True
+        try:
+            self._reauthorization_fn()
+            return self._read_cached_info()
+        finally:
+            self._reauthorizing = False
 
     @_handle_result_is_none()
     def get_application_key(self):
