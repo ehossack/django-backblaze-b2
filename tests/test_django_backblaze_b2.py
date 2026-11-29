@@ -3,6 +3,8 @@ import hashlib
 import logging
 from contextlib import contextmanager
 from io import BytesIO, IOBase
+from os import fstat
+from types import SimpleNamespace
 from typing import Callable, Dict, Optional, Union
 from unittest import mock
 
@@ -12,10 +14,14 @@ from b2sdk.v2 import B2Api, Bucket, DownloadedFile, DownloadVersion, DownloadVer
 from b2sdk.v2.exception import FileNotPresent
 from django.contrib.auth.models import User
 from django.core.files import File
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models.fields.files import FieldFile
 from django.http import FileResponse
 from django.test import Client
+from pytest_django.fixtures import Settings
 
 from django_backblaze_b2 import __version__
+from django_backblaze_b2.b2_file import B2File
 from django_backblaze_b2.storages import _SdkBucketDict
 
 bucket = mock.create_autospec(spec=Bucket, name=f"Mock Bucket for {__name__}")
@@ -126,19 +132,71 @@ def test_can_read_file_contents(tempfile):
 
 
 @pytest.mark.django_db
-def test_large_file_contents_are_not_held_in_memory(settings):
-    from django.core.files.uploadedfile import SimpleUploadedFile
-
+def test_download_at_memory_limit_uses_bytes_io(settings: Settings) -> None:
     settings.FILE_UPLOAD_MAX_MEMORY_SIZE = 10
-    large_file = SimpleUploadedFile("large-file.pdf", b"x" * 100)
-    _mock_file_download(large_file)
-    _mock_filedoesnotexist(large_file)
+    uploaded_file = SimpleUploadedFile("download.pdf", b"x" * 10)
+    _mock_file_download(uploaded_file)
+    _mock_filedoesnotexist(uploaded_file)
 
-    with _mocked_bucket(), _file_info(size=large_file.size):
-        field_file = _get_file_from_new_files_model_object(large_file)
+    with _mocked_bucket(), _file_info(size=uploaded_file.size):
+        field_file = _get_file_from_new_files_model_object(uploaded_file)
+        downloaded_file = field_file.file
+        assert isinstance(downloaded_file, B2File)
+        with downloaded_file:
+            payload = field_file.read()
 
-        assert not isinstance(field_file.file.file, BytesIO)
-        assert field_file.file.read() == b"x" * 100
+            assert payload == b"xxxxxxxxxx"
+            assert isinstance(downloaded_file.file, BytesIO)
+
+
+@pytest.mark.django_db
+def test_download_above_memory_limit_uses_temporary_file(settings: Settings) -> None:
+    settings.FILE_UPLOAD_MAX_MEMORY_SIZE = 10
+    uploaded_file = SimpleUploadedFile("download.pdf", b"x" * 11)
+    _mock_file_download(uploaded_file)
+    _mock_filedoesnotexist(uploaded_file)
+
+    with _mocked_bucket(), _file_info(size=uploaded_file.size):
+        field_file = _get_file_from_new_files_model_object(uploaded_file)
+        downloaded_file = field_file.file
+        assert isinstance(downloaded_file, B2File)
+        with downloaded_file:
+            payload = field_file.read()
+            buffer = downloaded_file.file
+
+            assert payload == b"xxxxxxxxxxx"
+            assert buffer is not None
+            assert fstat(buffer.fileno()).st_size == 11
+
+
+@pytest.mark.django_db
+def test_failed_download_closes_temporary_file(settings: Settings) -> None:
+    settings.FILE_UPLOAD_MAX_MEMORY_SIZE = 10
+    uploaded_file = SimpleUploadedFile("download.pdf", b"x" * 11)
+    destinations: list[IOBase] = []
+
+    def fail_after_partial_write(destination: IOBase) -> None:
+        destination.write(b"xxx")
+        destinations.append(destination)
+        raise OSError("download failed")
+
+    download = SimpleNamespace(
+        download_version=SimpleNamespace(content_length=11),
+        save=fail_after_partial_write,
+    )
+    _mock_filedoesnotexist(uploaded_file)
+
+    with (
+        _mocked_bucket(),
+        _file_info(size=uploaded_file.size),
+        mock.patch.object(bucket, "download_file_by_name", return_value=download),
+    ):
+        field_file = _get_file_from_new_files_model_object(uploaded_file)
+        with pytest.raises(OSError, match="^download failed$"):
+            field_file.read()
+
+    assert len(destinations) > 0
+    assert destinations[0].closed
 
 
 @pytest.mark.django_db
@@ -482,7 +540,7 @@ def _file_info(
             yield
 
 
-def _get_file_from_new_files_model_object(tempfile: File) -> File:
+def _get_file_from_new_files_model_object(tempfile: File) -> FieldFile:
     from tests.test_project.files.models import Files
 
     Files.objects.create(b2_storagefile=tempfile)

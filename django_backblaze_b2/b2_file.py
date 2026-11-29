@@ -1,4 +1,5 @@
 import tempfile
+from contextlib import suppress
 from io import BytesIO
 from logging import getLogger
 from typing import IO, Any, Callable, Dict, Optional, Union
@@ -46,8 +47,13 @@ class B2File(File):
             contents: IO[bytes] = tempfile.TemporaryFile()
         else:
             contents = BytesIO()
-        currently_downloading_file.save(contents)
-        contents.seek(0)
+        try:
+            currently_downloading_file.save(contents)
+            contents.seek(0)
+        except BaseException:
+            with suppress(Exception):
+                contents.close()
+            raise
         return contents
 
     @property
