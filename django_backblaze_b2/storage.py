@@ -53,9 +53,11 @@ class BackblazeB2Storage(Storage):
         self._bucket_name = opts["bucket"]
         self._default_file_metadata = opts["default_file_info"]
         self._forbid_file_property_caching = opts["forbid_file_property_caching"]
-        self._authInfo = dict(
-            [(k, v) for k, v in opts.items() if k in ["realm", "application_key_id", "application_key"]]
-        )
+        self._authInfo = {
+            "realm": opts["realm"],
+            "application_key_id": opts["application_key_id"],
+            "application_key": opts["application_key"],
+        }
         self._allow_file_overwrites = opts["allow_file_overwrites"]
         self._cdn_config: Optional[CDNConfig] = opts.get("cdn_config")
         self._file_info_cache = FileInfoCache()
@@ -132,9 +134,12 @@ class BackblazeB2Storage(Storage):
             account_info = self._get_account_info()
             api = B2Api(account_info=account_info, cache=AuthInfoCache(account_info))
             authorize = partial(api.authorize_account, **self._authInfo)
-            authorize()
             if isinstance(account_info, DjangoCacheAccountInfo):
+                if not account_info.has_cached_authorization(**self._authInfo):
+                    authorize()
                 account_info.set_reauthorization_fn(authorize)
+            else:
+                authorize()
             self._account_info = account_info
             self._b2_api = api
         return self._b2_api

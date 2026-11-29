@@ -84,6 +84,16 @@ class DjangoCacheAccountInfo(UrlPoolAccountInfo):
     def set_reauthorization_fn(self, reauthorization_fn: Callable[[], None]) -> None:
         self._reauthorization_fn = reauthorization_fn
 
+    def has_cached_authorization(self, realm: str, application_key_id: str, application_key: str) -> bool:
+        with self._cache_lock:
+            record = self._read_cached_info()
+        return (
+            record.get("realm") == realm
+            and record.get("application_key_id") == application_key_id
+            and record.get("application_key") == application_key
+            and bool(record.get("auth_token"))
+        )
+
     def clear(self) -> None:
         """
         Remove all info about accounts and buckets.
