@@ -4,6 +4,7 @@ from typing import Union
 
 from b2sdk.v1.exception import FileNotPresent
 from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseNotFound
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 
@@ -50,4 +51,4 @@ def _download_file_from_storage(
     except (FileNotFoundError, FileNotPresent):
         logging.exception("Opening backblaze file failed")
 
-    return HttpResponseNotFound(_("Could not find file") + f": {filename}")
+    return HttpResponseNotFound(_("Could not find file") + f": {escape(filename)}")
