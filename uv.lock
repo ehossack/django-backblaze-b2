@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.10, <4.0"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -94,7 +94,7 @@ wheels = [
 
 [[package]]
 name = "b2sdk"
-version = "2.13.5"
+version = "2.13.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-types" },
@@ -103,9 +103,9 @@ dependencies = [
     { name = "requests" },
     { name = "typing-extensions", marker = "python_full_version < '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/d4/fc/2a7b07726d88b488e41de6b8a7b983976aeb78d8913a018a2c6928b92082/b2sdk-2.13.5.tar.gz", hash = "sha256:584a5746be087476fd6106cc7635c2da032d484b73634f7e6afc5758f25c2b5b", size = 210994, upload-time = "2026-11-17T21:51:03.46Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b6/29/3a3daf5489c6a58adef5022c12910f43c8809faa3dedf7a06196aed475a3/b2sdk-2.13.6.tar.gz", hash = "sha256:e355f8b32a8c64ceda42fb251b94ee3a1f0d3c4d2732df54782fadbe408e4e04", size = 218114, upload-time = "2026-12-02T17:26:53.443Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9c/00/8f825646f6866dd7f7777f7241c753dbabfea767655ca3a11bdad370991c/b2sdk-2.13.5-py3-none-any.whl", hash = "sha256:589124c52eea92ff69930d1539d5a2fe041c62a1146cf0dd7a1d1d8cb0d70868", size = 302048, upload-time = "2026-11-17T21:51:02.238Z" },
+    { url = "https://files.pythonhosted.org/packages/dd/16/b327286ea38890a39282d4ef13e769b211dadf908143e812627d05f76e58/b2sdk-2.13.6-py3-none-any.whl", hash = "sha256:a2f98132a22024bda8cb928fb181487ca0bf94e68d23af8c475c9e9bcb145e44", size = 309458, upload-time = "2026-12-02T17:26:52.174Z" },
 ]
 
 [[package]]
@@ -320,7 +320,7 @@ wheels = [
 
 [package.optional-dependencies]
 toml = [
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli" },
 ]
 
 [[package]]
@@ -538,8 +538,8 @@ resolution-markers = [
     "python_full_version < '3.11'",
 ]
 dependencies = [
-    { name = "django", marker = "python_full_version < '3.15'" },
-    { name = "typing-extensions", marker = "python_full_version < '3.15'" },
+    { name = "django" },
+    { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1e/1f/7a4c5f1c1b1b6573623c91c247dfe1f226ed14fa0690e218842bfb5ff88a/django_stubs_ext-6.0.9.tar.gz", hash = "sha256:6777de6d0a059f55ea1d53839de84c2ae96eae131b75fd00c3ee8f6678d9f6d7", size = 6869, upload-time = "2026-08-07T12:57:19.694Z" }
 wheels = [
@@ -554,8 +554,8 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "django", marker = "python_full_version >= '3.15'" },
-    { name = "typing-extensions", marker = "python_full_version >= '3.15'" },
+    { name = "django" },
+    { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d9/62/de532d58736d671b9ac0c0467909a9429758ae579d636e868ce74519566b/django_stubs_ext-6.1.2.tar.gz", hash = "sha256:2142da7fffbbe897ccecf9b4c97e09ea1a2e9291760b0a824b4c402b375ce6f9", size = 7221, upload-time = "2026-10-05T06:46:43.717Z" }
 wheels = [
